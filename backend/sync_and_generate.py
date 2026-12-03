@@ -50,11 +50,11 @@ def clean_json_output(raw_output: str) -> str:
         cleaned = "\n".join(lines).strip()
     return cleaned
 
-def run_cmd(cmd: str, cwd: Path = FAMILY_VAULT_DIR) -> str:
+def run_cmd(cmd, cwd: Path = FAMILY_VAULT_DIR) -> str:
     res = subprocess.run(
         cmd,
         cwd=cwd,
-        shell=True,
+        shell=isinstance(cmd, str),
         check=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -65,7 +65,8 @@ def run_cmd(cmd: str, cwd: Path = FAMILY_VAULT_DIR) -> str:
 def git_pull() -> bool:
     logger.info(f"Executing git pull in {FAMILY_VAULT_DIR}...")
     try:
-        run_cmd("git pull --rebase origin main", cwd=FAMILY_VAULT_DIR)
+        # 他ディレクトリ(10_Events等)の未コミット編集があっても止まらないよう --autostash を付与
+        run_cmd(["git", "pull", "--rebase", "--autostash", "origin", "main"], cwd=FAMILY_VAULT_DIR)
         return True
     except subprocess.CalledProcessError as e:
         logger.warning(f"git pull warning/error: {e.stderr.strip()}")
@@ -74,20 +75,21 @@ def git_pull() -> bool:
 def git_commit_and_push(question_id: str, monster_name: str, max_retries: int = 3):
     logger.info(f"Committing and pushing updates to family-vault for {question_id}...")
     rel_path = "30_Kids/SansuDrill/questions.json"
-    run_cmd(f"git add {rel_path}", cwd=FAMILY_VAULT_DIR)
+    run_cmd(["git", "add", rel_path], cwd=FAMILY_VAULT_DIR)
     commit_msg = f"feat(kids): update SansuDrill problem {question_id} ({monster_name}) via agy"
-    run_cmd(f'git commit -m "{commit_msg}"', cwd=FAMILY_VAULT_DIR)
+    # 他ファイルのステージ済み変更を巻き込まないよう --only で対象ファイルのみコミット
+    run_cmd(["git", "commit", "--only", rel_path, "-m", commit_msg], cwd=FAMILY_VAULT_DIR)
 
     for attempt in range(max_retries):
         try:
-            run_cmd("git push origin main", cwd=FAMILY_VAULT_DIR)
+            run_cmd(["git", "push", "origin", "main"], cwd=FAMILY_VAULT_DIR)
             logger.info("Successfully pushed updates to family-vault.")
             return
         except subprocess.CalledProcessError as e:
             logger.warning(f"git push failed (attempt {attempt + 1}/{max_retries}): {e.stderr.strip()}")
             if attempt < max_retries - 1:
                 logger.info("Re-pulling with rebase before retrying push...")
-                run_cmd("git pull --rebase origin main", cwd=FAMILY_VAULT_DIR)
+                run_cmd(["git", "pull", "--rebase", "--autostash", "origin", "main"], cwd=FAMILY_VAULT_DIR)
                 time.sleep(2)
             else:
                 raise
